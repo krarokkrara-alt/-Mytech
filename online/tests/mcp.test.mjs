@@ -19,8 +19,24 @@ test('MCP supports daily/hourly wages and atomic adjustment on payroll payment',
   const e=(await h.save('employee',{code:'W1',name:'Wage employee',baseSalary:'0'})).result.result;
   const p=(await h.save('payrollSave',{employeeId:e.id,month:'2026-11',baseSalary:'0',wage:{enabled:true,unit:'day',quantity:'2',rate:'300'},earnings:[],deductions:[]})).result.result;assert.equal(p.net,60000);
   const schema=(await h.call('mytech_action_schema',{action:'payrollPay'})).result.payloadSchema;assert.ok(schema.properties.adjustment.properties.wage);assert.ok(schema.properties.expectedRevision);
-  const paid=await h.save('payrollPay',{id:p.id,expectedRevision:1,accountId:a.id,date:'2026-11-13',adjustment:{baseSalary:'0',wage:{unit:'hour',quantity:'7.5',rate:'50'},earnings:[],deductions:[],editReason:'Correct actual work units'}});
+  const payment={id:p.id,expectedRevision:1,accountId:a.id,date:'2026-11-13'};
+  assert.ok(schema.required.includes('amount'));
+  assert.equal((await h.save('payrollPay',payment)).error,true);
+  assert.equal((await h.state()).entries.filter(x=>x.payrollId===p.id).length,0);
+  const paid=await h.save('payrollPay',{...payment,amount:'375',adjustment:{baseSalary:'0',wage:{unit:'hour',quantity:'7.5',rate:'50'},earnings:[],deductions:[],editReason:'Correct actual work units'}});
   assert.equal(paid.error,false);assert.equal(paid.result.result.net,37500);assert.equal((await h.state()).entries.filter(x=>x.payrollId===p.id).length,1);
+  const amendment={id:p.id,expectedRevision:2,employeeId:e.id,month:'2026-11',baseSalary:'0',earnings:[{label:'Additional shifts',amount:'4303'}],deductions:[],editReason:'Add confirmed shifts to the same month'};
+  const revised=await h.save('payrollSave',amendment);
+  assert.equal(revised.error,false);assert.equal(revised.result.result.net,467800);
+  assert.equal(revised.result.result.paymentEntryId,paid.result.result.paymentEntryId);
+  assert.equal((await h.state()).entries.filter(x=>x.payrollId===p.id).length,1);
+  const tooLow=await h.save('payrollSave',{...amendment,expectedRevision:3,wage:{enabled:false},earnings:[]});
+  assert.equal(tooLow.error,true);
+  const installment=await h.save('payrollPay',{...payment,expectedRevision:3,amount:'2000'});
+  assert.equal(installment.error,false);
+  const list=await h.call('mytech_list',{collection:'payroll'});
+  const slip=list.result.records[0];
+  assert.deepEqual([slip.paymentStatus,slip.paidAmount,slip.unpaidAmount],['partial',237500,230300]);
 });
 
 test('MCP edits an existing Invoice with revision and reason without duplicating its ID or revenue',async()=>{

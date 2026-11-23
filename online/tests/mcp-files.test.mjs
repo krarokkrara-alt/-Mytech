@@ -44,7 +44,7 @@ test('payroll save, payment, reversal and their evidence never export, including
   const employee=(await h.save('employee',{code:'E1',name:'Employee',baseSalary:'100'}, {trello:target})).result.result;
   const original=globalThis.fetch;globalThis.fetch=async()=>new Response(png,{headers:{'content-type':'image/png'}});
   try{const slip=(await h.save('payrollSave',{employeeId:employee.id,month:'2026-11',baseSalary:'100',earnings:[],deductions:[]},{files:[chatFile('slip')],trello:target})).result.result;
-    const paid=(await h.save('payrollPay',{id:slip.id,accountId:account.id,date:'2026-11-10'},{trello:target})).result.result;
+    const paid=(await h.save('payrollPay',{id:slip.id,accountId:account.id,date:'2026-11-10',amount:'100'},{trello:target})).result.result;
     const reversed=(await h.save('reverse',{id:paid.paymentEntryId,date:'2026-11-10',note:'Correct salary'},{files:[chatFile('reversal-proof')],trello:target})).result.result;
     assert.equal(h.DB.raw.prepare('SELECT COUNT(*) AS n FROM attachments').get().n,2);assert.equal(h.DB.raw.prepare('SELECT COUNT(*) AS n FROM trello_jobs').get().n,0);
     assert.equal((await h.api('/api/trello/send',{data:{kind:'payroll',recordId:slip.id,requestId:'manual-salary-send',trello:target}})).status,403);

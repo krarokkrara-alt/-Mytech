@@ -36,7 +36,9 @@ export function payrollMutate(old,action,p,user){
     if(prev)s.employees[s.employees.indexOf(prev)]=result;else s.employees.push(result);
   }else if(action==='payrollSave'){
     const prev=p.id?s.payroll.find(x=>x.id===p.id):null;
-    assert(!p.id||prev,'ไม่พบรายการเงินเดือน');assert(!prev||(!paymentActive(s,prev)&&prev.status!=='cancelled'),'เงินเดือนจ่ายแล้วหรือยกเลิกแล้ว แก้ไขไม่ได้');
+    assert(!p.id||prev,'ไม่พบรายการเงินเดือน');assert(prev?.status!=='cancelled','เงินเดือนที่ยกเลิกแล้วแก้ไขไม่ได้');
+    const paid=prev?payrollPaidAmount(active(s),prev):0;
+    if(paid){assert(Number.isSafeInteger(p.expectedRevision),'โหลดค่าแรงล่าสุดก่อนแก้ไข');assert(p.employeeId===prev.employeeId&&p.month===prev.month,'เปลี่ยนพนักงานหรือเดือนของงวดที่มีรายการจ่ายไม่ได้');text(p.editReason,500);}
     if(prev&&p.expectedRevision!==undefined)assert(p.expectedRevision===(prev.revision||1),'ข้อมูลค่าแรงเปลี่ยนแล้ว กรุณาโหลดใหม่ก่อนบันทึก');
     const employee=s.employees.find(e=>e.id===p.employeeId);assert(employee&&(employee.active||prev?.employeeId===employee.id),'เลือกพนักงานที่ยังทำงาน');
     assert(/^\d{4}-(0[1-9]|1[0-2])$/.test(p.month),'เลือกเดือนเงินเดือน');
@@ -44,7 +46,8 @@ export function payrollMutate(old,action,p,user){
     const baseSalary=amount(p.baseSalary),earnings=items(p.earnings||[]),deductions=items(p.deductions||[]),wage=p.wage===undefined?prev?.wage||null:wageCalculation(p.wage);
     const gross=baseSalary+(wage?.amount||0)+earnings.reduce((a,x)=>a+x.amount,0),totalDeductions=deductions.reduce((a,x)=>a+x.amount,0),net=gross-totalDeductions;
     assert(Number.isSafeInteger(gross)&&gross<=1e12&&net>=0,'รายการหักต้องไม่เกินรายได้รวม');
-    result={...(prev||stamp),company:structuredClone(prev?prev.company||{...s.company,signature:null}:s.company),employeeId:employee.id,employee:{code:employee.code,name:employee.name,position:employee.position,bank:employee.bank},month:p.month,baseSalary,wage,earnings,deductions,gross,totalDeductions,net,revision:prev?(prev.revision||1)+1:1,note:String(p.note||'').slice(0,500),status:'draft',paymentEntryId:null,paidAt:null,updatedAt:new Date().toISOString()};
+    assert(net>=paid,'ยอดสุทธิใหม่ต้องไม่น้อยกว่ายอดจ่ายจริง');
+    result={...(prev||stamp),company:structuredClone(prev?prev.company||{...s.company,signature:null}:s.company),employeeId:employee.id,employee:{code:employee.code,name:employee.name,position:employee.position,bank:employee.bank},month:p.month,baseSalary,wage,earnings,deductions,gross,totalDeductions,net,revision:prev?(prev.revision||1)+1:1,note:String(p.note||'').slice(0,500),status:paid&&net===paid?'paid':'draft',paymentEntryId:paid?prev.paymentEntryId:null,paidAt:paid?prev.paidAt:null,updatedAt:new Date().toISOString()};
     if(prev){s.audit.push({...stamp,id:uid(),action:'payrollAdjustment',recordId:prev.id,note:String(p.editReason||'ปรับฉบับร่าง').slice(0,500),beforePayroll:structuredClone(prev)});s.payroll[s.payroll.indexOf(prev)]=result;}else s.payroll.push(result);
   }else if(action==='payrollPay'){
     let slip=s.payroll.find(x=>x.id===p.id);assert(slip&&slip.status!=='cancelled','ไม่พบเงินเดือนที่จ่ายได้');const paid=payrollPaidAmount(active(s),slip);
