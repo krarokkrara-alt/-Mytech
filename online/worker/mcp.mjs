@@ -1,3 +1,5 @@
+import {active} from '../my-tech-accounting/model.mjs';
+import {payrollPaidAmount} from '../my-tech-accounting/wages.mjs';
 import {mcpFilesInput,downloadMcpFile} from './mcp-files.mjs';
 // Site-authenticated AI entry uses the same accounting operations as the website.
 const mcpString=(description,maxLength=500)=>({type:'string',description,maxLength});
@@ -30,7 +32,7 @@ const mcpActions={
   debt:{owner:true,title:'Record a debt',schema:mcpObject({name:mcpString('Creditor',120),amount:mcpMoney,scope:mcpChoice(['business','personal']),estimated:{type:'boolean'},due:mcpDate,note:mcpNote},['name','amount','scope','note'])},
   employee:{owner:true,title:'Add/update employee. Supply id only when editing an existing employee.',schema:mcpObject({id:mcpId,code:mcpString('Unique employee code',40),name:mcpString('Employee name',120),position:mcpString('Position',120),baseSalary:mcpMoney,bank:mcpString('Payment details',200),active:{type:'boolean'},note:mcpNote},['code','name','baseSalary'])},
   payrollSave:{owner:true,title:'Create/update monthly payroll DRAFT with salary, optional daily/hourly wage calculation and earnings/deductions. Wage adds quantity × rate once to gross. Supply id and expectedRevision when editing. No expense until payrollPay.',schema:mcpObject({id:mcpId,expectedRevision:{type:'integer',minimum:1},editReason:mcpString('Reason for payroll adjustment',500),wage:mcpWage,employeeId:mcpId,month:{type:'string',pattern:'^\\d{4}-(0[1-9]|1[0-2])$'},baseSalary:mcpMoney,earnings:mcpSalaryRows,deductions:mcpSalaryRows,note:mcpNote},['employeeId','month','baseSalary','earnings','deductions'])},
-  payrollPay:{owner:true,title:'Record existing payroll/wages paid from a business account, creating one expense. Optional adjustment atomically updates wage/slip and pays; requires expectedRevision and editReason when amounts change. Payment failure preserves prior slip. Does not transfer bank money.',schema:mcpObject({id:mcpId,expectedRevision:{type:'integer',minimum:1},accountId:mcpId,date:mcpDate,adjustment:mcpObject({baseSalary:mcpMoney,wage:mcpWage,earnings:mcpSalaryRows,deductions:mcpSalaryRows,note:mcpNote,editReason:mcpString('Required when changing wages before payment',500)},['baseSalary','earnings','deductions'])},['id','accountId','date'])},
+  payrollPay:{owner:true,title:'Record a full or partial payroll payment from a business account. Omit amount to pay the outstanding balance. Optional adjustment atomically updates wage/slip and pays; requires expectedRevision and editReason when amounts change. Payment failure preserves prior slip. Does not transfer bank money.',schema:mcpObject({id:mcpId,expectedRevision:{type:'integer',minimum:1},accountId:mcpId,date:mcpDate,amount:mcpMoney,adjustment:mcpObject({baseSalary:mcpMoney,wage:mcpWage,earnings:mcpSalaryRows,deductions:mcpSalaryRows,note:mcpNote,editReason:mcpString('Required when changing wages before payment',500)},['baseSalary','earnings','deductions'])},['id','accountId','date'])},
   payrollCancel:{owner:true,title:'Cancel unpaid payroll; preserve audit history',schema:mcpObject({id:mcpId,note:mcpNote},['id','note'])},
   reverse:{owner:true,title:'Reverse an incorrect money entry; retain original audit history',schema:mcpObject({id:mcpId,date:mcpDate,note:mcpNote},['id','date','note'])},
   cancelDocument:{owner:true,title:'Cancel eligible document with reason',schema:mcpObject({id:mcpId,note:mcpNote},['id','note'])},
@@ -108,7 +110,12 @@ export async function handleMcp(req,{parse,respond,session,load,save,remember,lo
       if(name==='mytech_list'){
         if(['employees','payroll'].includes(args.collection)&&user.role!=='owner')throw new Error('ข้อมูลเงินเดือนเฉพาะเจ้าของ');
         const state=await load(user),rows=args.collection==='trelloLists'?state.trello.lists:args.collection==='trelloCards'?state.trello.cards:state[args.collection],query=(args.query||'').toLocaleLowerCase(),matches=(rows||[]).filter(r=>(args.collection!=='bills'||user.role==='owner'||r.scope==='business')&&(!query||JSON.stringify(r).toLocaleLowerCase().includes(query))),offset=args.offset||0,limit=args.limit||50;
-        result={collection:args.collection,total:matches.length,offset,limit,records:matches.slice(offset,offset+limit)};
+        result={collection:args.collection,total:matches.length,offset,limit,records:matches.slice(offset,offset+limit).map(row=>{
+          if(args.collection!=='payroll')return row;
+          const paidAmount=payrollPaidAmount(active(state),row);
+          const unpaidAmount=row.status==='cancelled'?0:Math.max(0,row.net-paidAmount);
+          return {...row,paidAmount,unpaidAmount,paymentStatus:row.status==='cancelled'?'cancelled':paidAmount?(unpaidAmount?'partial':'paid'):'unpaid'};
+        })};
       }else if(name==='mytech_attach_files'){
         if(!args.files.length)throw Error('กรุณาแนบไฟล์อย่างน้อยหนึ่งไฟล์');await authorizeAttachment(user,args.recordId,args.payrollOnly===true);
         const key='mcp-'+await mcpHash(JSON.stringify([user.id,user.email||'',args.requestId]));await reserveIntent(key,{recordId:args.recordId,trello:args.trello??null,...fileIntent()});

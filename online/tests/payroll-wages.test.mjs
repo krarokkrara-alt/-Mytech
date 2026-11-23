@@ -53,7 +53,7 @@ test('draft edits preserve issued signature and protect concurrent wages; existi
 
 test('reversal then wage correction and repayment reconciles reports without duplicating expense',()=>{
   const h=fixture(),p=h.save(),paid=h.run('payrollPay',{id:p.id,expectedRevision:1,accountId:h.account.id,date});h.run('reverse',{id:paid.paymentEntryId,date,note:'Correct wages'});
-  const corrected=h.save({id:p.id,expectedRevision:2,wage:{unit:'day',quantity:'1',rate:'200'}});assert.equal(financialReport(h.s).payroll.unpaid,30000);
+  const corrected=h.save({id:p.id,expectedRevision:h.s.payroll[0].revision,wage:{unit:'day',quantity:'1',rate:'200'}});assert.equal(financialReport(h.s).payroll.unpaid,30000);
   h.run('payrollPay',{id:p.id,expectedRevision:corrected.revision,accountId:h.account.id,date});assert.equal(summary(h.s).expense,30000);assert.equal(financialReport(h.s).payroll.unpaid,0);validatePayroll(h.s);
 });
 

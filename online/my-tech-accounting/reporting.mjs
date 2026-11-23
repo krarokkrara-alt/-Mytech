@@ -1,3 +1,4 @@
+import {payrollPaidAmount} from './wages.mjs';
 // Reports use the records that are valid now. Date filters do not reconstruct an
 // earlier ledger snapshot, and open balances include payments from all dates.
 const reportArray = value => Array.isArray(value) ? value : [];
@@ -115,14 +116,15 @@ function reportBills(s, active, filter, context) {
 }
 
 function reportPayroll(s, active, filter) {
-  const activeIds = new Set(active.map(entry => entry.id));
   const fromMonth = filter.from?.slice(0, 7), toMonth = filter.to?.slice(0, 7);
   const rows = reportArray(s.payroll).map(slip => {
-    const isPaid = !!slip.paymentEntryId && activeIds.has(slip.paymentEntryId);
     const includedInTotals = !reportIsCancelled(slip);
+    const paidAmount = includedInTotals ? payrollPaidAmount(active, slip) : 0;
+    const unpaidAmount = includedInTotals ? Math.max(0, slip.net - paidAmount) : 0;
+    const isPaid = paidAmount > 0 && unpaidAmount === 0;
     return {...slip, scope: 'business', employeeName: slip.employee?.name || '', employeeCode: slip.employee?.code || '', project: 'เงินเดือน', isPaid,
-      paidAmount: includedInTotals && isPaid ? slip.net : 0, unpaidAmount: includedInTotals && !isPaid ? slip.net : 0,
-      paymentStatus: !includedInTotals ? 'cancelled' : isPaid ? 'paid' : 'unpaid', includedInTotals};
+      paidAmount, unpaidAmount,
+      paymentStatus: !includedInTotals ? 'cancelled' : isPaid ? 'paid' : paidAmount ? 'partial' : 'unpaid', includedInTotals};
   }).filter(row => (!fromMonth || row.month >= fromMonth) && (!toMonth || row.month <= toMonth)
     && reportMatches(row, {...filter, from: '', to: ''}, '', row.project, reportMoneyText(row.net)));
   const included = rows.filter(row => row.includedInTotals);

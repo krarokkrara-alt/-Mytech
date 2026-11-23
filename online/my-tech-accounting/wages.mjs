@@ -10,3 +10,18 @@ export function wageCalculation(input){
 }
 export function validateWage(value){if(!value)return;for(const key of ['quantity','rate','amount'])if(!Number.isSafeInteger(value[key])||value[key]<=0||value[key]>1e12)throw Error('ข้อมูลค่าแรงไม่ถูกต้อง');if(!Object.hasOwn(wageUnits,value.unit)||wageProduct(value.quantity,value.rate)!==value.amount)throw Error('ยอดค่าแรงไม่ตรงกับจำนวนและอัตรา');}
 export function wageLabel(value){return 'ค่าแรง '+(value.quantity/1000)+' '+wageUnits[value.unit]+' × '+(value.rate/100).toFixed(2)+' บาท';}
+
+export function payrollPayments(entries, slip) {
+  return entries.filter(entry => entry.type === 'expense' &&
+    (entry.payrollId === slip.id || entry.id === slip.paymentEntryId));
+}
+
+export function payrollPaidAmount(entries, slip) {
+  return payrollPayments(entries, slip).reduce((total, entry) => total + entry.amount, 0);
+}
+
+export function payrollPaymentLabel(slip, paid) {
+  if (slip.status === 'cancelled') return 'ยกเลิก';
+  if (!paid) return 'ยังไม่จ่าย';
+  return paid >= slip.net ? 'จ่ายแล้ว' : 'จ่ายบางส่วน';
+}
